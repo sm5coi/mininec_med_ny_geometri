@@ -1,3 +1,4 @@
+﻿#include <unordered_map>
 #include "geometry.hpp"
 #include <cmath>
 
@@ -31,16 +32,13 @@ void Geometry::debugPrintConnections(std::ostream& os) const
 Geometry Geometry::buildSimpleVerticalWire(int Nseg, double L, double a, int G)
 {
     Geometry geom;
-    geom.G_ = G;
 
     // 1-baserad nodlista
     geom.X_ = {0.0, 0.0};
     geom.Y_ = {0.0, 0.0};
     geom.Z_ = {0.0, L};
 
-    geom.wires_.push_back({
-        1, 2, a, Nseg
-    });
+    geom.wires_.push_back({1, 2, a, static_cast<int>(Nseg)});
 
     geom.buildSegments();
     return geom;
@@ -49,8 +47,7 @@ Geometry Geometry::buildSimpleVerticalWire(int Nseg, double L, double a, int G)
 Geometry Geometry::buildMininecInpAntenna()
 {
     Geometry geom;
-    geom.G_ = 1;
-    int Nseg = 10;
+     int Nseg = 10;
     double a = 0.004;
 
     // 1-baserad nodlista
@@ -68,6 +65,13 @@ Geometry Geometry::buildMininecInpAntenna()
 
 void Geometry::buildSegments()
 {
+    X_.clear(); Y_.clear(); Z_.clear();
+    A_.clear(); S_.clear();
+    CA_.clear(); CB_.clear(); CG_.clear();
+    J2_.clear();
+    C_.clear();
+    W_.clear();
+
     N_ = 0;
 
     for (size_t w = 0; w < wires_.size(); ++w) {
@@ -75,28 +79,47 @@ void Geometry::buildSegments()
 
         int n1 = wire.startNode - 1;
         int n2 = wire.endNode - 1;
-        int ns = wire.segments;
 
-        double dx = (X_[n2] - X_[n1]) / ns;
-        double dy = (Y_[n2] - Y_[n1]) / ns;
-        double dz = (Z_[n2] - Z_[n1]) / ns;
+        double x1 = X_[n1];
+        double y1 = Y_[n1];
+        double z1 = Z_[n1];
 
-        J2_.push_back({N_ + 1, N_ + ns});
+        double x2 = X_[n2];
+        double y2 = Y_[n2];
+        double z2 = Z_[n2];
 
-        for (int i = 0; i < ns; ++i) {
+        double dx = x2 - x1;
+        double dy = y2 - y1;
+        double dz = z2 - z1;
+
+        double L = std::sqrt(dx*dx + dy*dy + dz*dz);
+        double ux = dx / L;
+        double uy = dy / L;
+        double uz = dz / L;
+
+        double segLen = L / wire.segments;
+
+        int firstSeg = N_ + 1;
+
+        for (int i = 0; i < wire.segments; ++i) {
             ++N_;
 
-            C_.push_back({n1, n2});
-            W_.push_back(static_cast<int>(w) + 1);
+            X_.push_back(x1 + (i + 0.5) * segLen * ux);
+            Y_.push_back(y1 + (i + 0.5) * segLen * uy);
+            Z_.push_back(z1 + (i + 0.5) * segLen * uz);
+
             A_.push_back(wire.radius);
+            S_.push_back(segLen);
 
-            double len = std::sqrt(dx*dx + dy*dy + dz*dz);
-            S_.push_back(len);
+            CA_.push_back(ux);
+            CB_.push_back(uy);
+            CG_.push_back(uz);
 
-            CA_.push_back(dx / len);
-            CB_.push_back(dy / len);
-            CG_.push_back(dz / len);
+            W_.push_back(static_cast<int>(w) + 1);
+            C_.push_back({0, 0});
         }
+
+        J2_.push_back({ firstSeg, N_ });
     }
 
     buildConnections();
@@ -104,43 +127,22 @@ void Geometry::buildSegments()
 
 void Geometry::buildConnections()
 {
-    // connections_[0] ignoreras (1-baserad)
     connections_.clear();
     connections_.resize(N_ + 1);
 
-    // För varje nod: lista av segment som använder noden
     std::unordered_map<int, std::vector<int>> nodeToSegments;
 
     for (int s = 1; s <= N_; ++s) {
-        int n1 = C_[s][0];
-        int n2 = C_[s][1];
-        nodeToSegments[n1].push_back(s);
-        nodeToSegments[n2].push_back(s);
+        int w = segments_[s-1].wireIndex;
+        nodeToSegments[w].push_back(s);
     }
 
-    // Bygg connections per segment
     for (int s = 1; s <= N_; ++s) {
-        int n1 = C_[s][0];
-        int n2 = C_[s][1];
-
-        auto& list1 = nodeToSegments[n1];
-        auto& list2 = nodeToSegments[n2];
-
-        for (int other : list1) {
+        int w = segments_[s-1].wireIndex;
+        for (int other : nodeToSegments[w]) {
             if (other != s)
                 connections_[s].push_back(other);
         }
-        for (int other : list2) {
-            if (other != s)
-                connections_[s].push_back(other);
-        }
-
-        // Ta bort dubbletter
-        std::sort(connections_[s].begin(), connections_[s].end());
-        connections_[s].erase(
-            std::unique(connections_[s].begin(), connections_[s].end()),
-            connections_[s].end()
-            );
     }
 }
 

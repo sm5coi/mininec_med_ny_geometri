@@ -3,10 +3,57 @@
 
 #include <vector>
 #include <array>
-#include <unordered_map>
-#include <algorithm>
 #include <iostream>
+#include <cmath>
 
+// ================= Math types =================
+
+struct Point {
+    double x, y, z;
+};
+
+struct Vector3 {
+    double x, y, z;
+
+    Vector3& operator/=(double s)
+    {
+        x /= s; y /= s; z /= s;
+        return *this;
+    }
+};
+
+inline Vector3 operator-(const Point& a, const Point& b)
+{
+    return { a.x - b.x, a.y - b.y, a.z - b.z };
+}
+
+inline Point operator+(const Point& p, const Vector3& v)
+{
+    return { p.x + v.x, p.y + v.y, p.z + v.z };
+}
+
+inline Vector3 operator/(Vector3 v, double s)
+{
+    return v /= s;
+}
+
+inline double length(const Vector3& v)
+{
+    return std::sqrt(v.x*v.x + v.y*v.y + v.z*v.z);
+}
+
+inline Vector3 operator*(Vector3 v, double s)
+{
+    return { v.x * s, v.y * s, v.z * s };
+}
+
+inline Vector3 operator*(double s, Vector3 v)
+{
+    return v * s;
+}
+
+
+// ================= Geometry =================
 
 struct Wire {
     int startNode;
@@ -15,10 +62,21 @@ struct Wire {
     int segments;
 };
 
+struct Segment {
+    Point start;
+    Point end;
+    Vector3 direction;   // normaliserad
+    double length;
+    int wireIndex;
+};
+
 class Geometry
 {
 public:
-    // ===== Factory / builders =====
+    // ... annat ...
+
+    void debugPrintConnections(std::ostream& os = std::cout) const;
+
     static Geometry buildSimpleVerticalWire(
         int Nseg,
         double L,
@@ -26,62 +84,53 @@ public:
         int G = 1
         );
 
-    // ===== Factory / builders No 2 =====
-    static Geometry buildMininecInpAntenna(
+    static Geometry buildMininecInpAntenna();
 
-        );
-
-    // ===== Read-only API =====
     int segmentCount() const { return N_; }
+    const std::vector<int>& W() const { return W_; }
 
-    // ===== Data access (const) =====
-    const std::vector<double>& X()  const { return X_; }
-    const std::vector<double>& Y()  const { return Y_; }
-    const std::vector<double>& Z()  const { return Z_; }
+    // ---- accessorer som EM-kärnan kräver ----
+    const std::vector<double>& X() const { return X_; }
+    const std::vector<double>& Y() const { return Y_; }
+    const std::vector<double>& Z() const { return Z_; }
 
-    const std::vector<Wire>& wires() const { return wires_; }
-
-    const std::vector<std::array<int,2>>& C()  const { return C_; }
-    const std::vector<int>& W()   const { return W_; }
     const std::vector<double>& A() const { return A_; }
     const std::vector<double>& S() const { return S_; }
-    const std::vector<double>& CA() const { return CA_; }
-    const std::vector<double>& CB() const { return CB_; }
-    const std::vector<double>& CG() const { return CG_; }
 
     const std::vector<std::array<int,2>>& J2() const { return J2_; }
-
-    // Connection info (read-only)
-    const std::vector<int>& connections(int seg) const {
-        return connections_[seg];
-    }
-
-    void debugPrintConnections(std::ostream& os = std::cout) const;
-
 private:
     Geometry() = default;
 
     void buildSegments();
+    void buildConnections();
 
-    // ===== Internal data =====
     int N_ = 0;
-    int G_ = 0;
 
-    std::vector<double> X_, Y_, Z_;
+    std::vector<Point> points_;     // ersätter X_,Y_,Z_
     std::vector<Wire> wires_;
+    std::vector<Segment> segments_;
 
     std::vector<std::array<int,2>> C_;
     std::vector<int> W_;
+
+    std::vector<double> X_, Y_, Z_;
     std::vector<double> A_;
     std::vector<double> S_;
     std::vector<double> CA_, CB_, CG_;
-
     std::vector<std::array<int,2>> J2_;
-
-    //void buildSegments();
-    void buildConnections();   // <-- NY
-
     std::vector<std::vector<int>> connections_;
+
+
 };
 
-#endif // GEOMETRY_HPP
+static Geometry buildSimpleVerticalWire(
+    int Nseg,
+    double L,
+    double a,
+    int G = 1
+    );
+
+static Geometry buildMininecInpAntenna();
+
+
+#endif
