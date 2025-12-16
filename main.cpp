@@ -3,90 +3,141 @@
 #include "solveZmtx.hpp"
 #include <iostream>
 #include <iomanip>
+#include <complex>
+#include <vector>
+
 
 
 int main()
 {
-    // Exempel: 11-segments vertikal tråd, 1 m lång, radie 1 mm
-    int    Nseg = 11;
-    double L    = 15.0;
-    double a    = 0.001;
-    double freq = 10e6;   // 10 MHz
-    double c0   = 299792458.0;
-    double lambda = c0 / freq;
-    double k     = 2.0 * std::acos(-1.0) / lambda;
-    double srm   = a * 2.0;  // enkel SRM-sättning
+    Geometry g;
 
-    Geometry geom = Geometry::buildSimpleVerticalWire(Nseg, L, a, 1);
+    g.buildSegments();
 
-    // DEBUG
-    geom.debugPrintConnections();
+    g.debugPrintConnections();
 
-    // From Frequency Input Line 1131 - 1148
+    const int N = g.segmentCount();
+    const int feedSegment = 11;   // 1-baserat index, mittsegment i L-knät
 
-    double F = 299.8;
-    double W = 299.8/F;
-    double S0 = 0.001*W;
-    double M = 4.77783352;
-    double SRM = 0.0001*W;
-    double P = std::acos(-1.0);  // pi
-    double P0 = P/180.0;
+    std::vector<std::complex<double>> RHS(N, {0.0, 0.0});
+    RHS[feedSegment - 1] = {1.0, 0.0};   // 1 V excitation
 
-    W = 2.0*P/W;
-    double W2 = W*W/2.0;
-
-
-
-    // Geometry geom = Geometry::buildMininecInpAntenna();
-
-    // // Geometry geom;
-
-    // // Lägg till noder
-    // geom.X = {0, 0, 0,  0, 5};
-    // geom.Y = {0, 0, 0,  0, 0};
-    // geom.Z = {0, 0,10, 10,10};
-
-    // // Wire1: vertikal (nod1 → nod2)
-    // geom.wires.push_back({1, 2, 0.001, 10});
-
-    // // Wire2: horisontell höger (nod2 → nod3)
-    // geom.wires.push_back({2, 3, 0.001, 5});
-
-    // // Wire3: horisontell vänster (nod2 → nod4)
-    // geom.wires.push_back({2, 4, 0.001, 5});
-
-    // // Generera segment och geometri
-    // geom.buildSegments();
-
-    // Nseg = geom.N;
-
-    MininecImpedanceSolver solver(geom, W, SRM);
-    ImpedanceMatrix Z(geom.segmentCount());
-
-    solver.build(Z);
-
-    std::cout << "Z-matris (" << geom.segmentCount() << "x" << geom.segmentCount() << ")\n";
-
-    int feedSeg = geom.segmentCount() / 2 + 1;  // mittsegmentet (t.ex. segment 6 av 11)
-    auto Zin = computeInputImpedance(Z, feedSeg);
-
-    std::cout << "\nInimpedans i segment " << feedSeg << ":\n";
-    std::cout << "Zin = " << Zin.real()
-              << (Zin.imag() >= 0 ? " + j" : " - j")
-              << std::abs(Zin.imag()) << " ohm\n";
-
-
-    std::cout << std::fixed << std::setprecision(3);
-
-    for (int i = 1; i <= geom.segmentCount(); ++i) {
-        for (int j = 1; j <= geom.segmentCount(); ++j) {
-            auto Zij = Z(i,j);
-            std::cout << std::setw(10) << Zij.real()
-                      << (Zij.imag() >= 0 ? "+" : "")
-                      << std::setw(8) << Zij.imag() << "j  ";
+    std::cout << "\n=== RHS (feed) ===\n";
+    for (int i = 0; i < N; ++i) {
+        if (std::abs(RHS[i]) > 0.0) {
+            std::cout << "Segment " << (i+1)
+            << " excited with V = "
+            << RHS[i] << "\n";
         }
-        std::cout << "\n";
     }
+
+    std::vector<std::vector<std::complex<double>>> Z(
+        N, std::vector<std::complex<double>>(N, {0.0, 0.0})
+        );
+
+    for (int i = 0; i < N; ++i) {
+        const auto& s = g.segments()[i];
+        double L = s.length;
+        double a = 0.001; // samma radie som i geometrin
+
+        double real = (1.0 / (2.0 * M_PI)) * std::log(L / a);
+        Z[i][i] = { real, 0.0 };
+    }
+
+
+    const double k = 2.0 * M_PI;
+
+    for (int i = 0; i < N; ++i) {
+        for (int j = 0; j < N; ++j) {
+
+            if (i == j) continue;
+
+            const auto& si = g.segments()[i];
+            const auto& sj = g.segments()[j];
+
+            double dx = si.center.x - sj.center.x;
+            double dy = si.center.y - sj.center.y;
+            double dz = si.center.z - sj.center.z;
+
+            double R = std::sqrt(dx*dx + dy*dy + dz*dz);
+
+            Z[i][j] = std::exp(std::complex<double>(0, -k*R)) / R;
+        }
+    }
+
+
+    std::cout << "\nZ-matrix allocated: " << N << " x " << N << "\n";
+
+    for (int i = 0; i < N; ++i) {
+        for (int j = 0; j < N; ++j) {
+
+            if (i == j) continue;
+
+            const auto& si = g.segments()[i];
+            const auto& sj = g.segments()[j];
+
+            double dx = si.center.x - sj.center.x;
+            double dy = si.center.y - sj.center.y;
+            double dz = si.center.z - sj.center.z;
+
+            double Rij = std::sqrt(dx*dx + dy*dy + dz*dz);
+
+            // DEBUG: kontrollera ett par värden
+            if (i == 10 && j == 11) {
+                std::cout << "R(11,12) = " << Rij << "\n";
+            }
+        }
+    }
+
+    //std::vector<std::complex<double>> I(N, {0.0, 0.0});
+
+    // Lös Z * I = RHS med Gauss-eliminering
+    std::vector<std::vector<std::complex<double>>> A = Z;
+    std::vector<std::complex<double>> b = RHS;
+    std::vector<std::complex<double>> I(N);
+
+    for (int k = 0; k < N; ++k) {
+        for (int i = k + 1; i < N; ++i) {
+            auto f = A[i][k] / A[k][k];
+            for (int j = k; j < N; ++j)
+                A[i][j] -= f * A[k][j];
+            b[i] -= f * b[k];
+        }
+    }
+
+    for (int i = N - 1; i >= 0; --i) {
+        std::complex<double> sum = b[i];
+        for (int j = i + 1; j < N; ++j)
+            sum -= A[i][j] * I[j];
+        I[i] = sum / A[i][i];
+    }
+
+
+    std::cout << "\n=== Currents ===\n";
+    for (int i = 0; i < N; ++i) {
+        std::cout << "I[" << (i+1) << "] = " << I[i] << "\n";
+    }
+
+
+    std::cout << "\n=== Segment currents (placeholder solve) ===\n";
+    for (int i = 0; i < N; ++i) {
+        if (std::abs(I[i]) > 0.0) {
+            std::cout << "I[" << (i+1) << "] = " << I[i] << "\n";
+        }
+    }
+
+
+    for (int i = 0; i < g.segmentCount(); ++i) {
+        const auto& s = g.segments()[i];
+        std::cout << i+1
+                  << " X=" << s.center.x
+                  << " Y=" << s.center.y
+                  << " Z=" << s.center.z
+                  << " L=" << s.length
+                  << " W=" << s.wire
+                  << "\n";
+    }
+
 
     return 0;
 }
