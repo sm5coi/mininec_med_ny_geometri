@@ -29,6 +29,7 @@ public:
     // åtkomst
     const std::vector<Complex>& currents() const { return I_; }
     const std::vector<std::vector<Complex>>& Z() const { return Z_; }
+    const std::vector<Complex>& RHS() const { return RHS_; }   // ← NY
 
 private:
     const Geometry& geom_;

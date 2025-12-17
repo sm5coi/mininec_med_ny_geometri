@@ -50,42 +50,47 @@ void ImpedanceMatrix::build()
 //         };
 // }
 
-void ImpedanceMatrix::buildRHS(int feedSegment, Complex voltage)
+void ImpedanceMatrix::buildRHS(int feedIndex, Complex voltage)
 {
-    RHS_.assign(N_, Complex{0.0, 0.0});
+    std::fill(RHS_.begin(), RHS_.end(), Complex{0.0, 0.0});
 
-    if (feedSegment < 0 || feedSegment >= N_)
-        return;
+    //const double M = freq_.M();   // OBS: M()
 
-    RHS_[feedSegment] = voltage;
+    // MININEC: RHS är ström-normaliserad
+    RHS_[feedIndex] = voltage;
 }
+
 
 
 
 void ImpedanceMatrix::buildSelfImpedance()
 {
+    constexpr double eta0 = 376.730313668;
+    constexpr double pi = M_PI;
+
+    const double k = freq_.k();
+    const double factor = eta0 / (2.0 * pi);
+
     for (int i = 0; i < N_; ++i) {
         const auto& seg = geom_.segments()[i];
 
-        const double dl = seg.length;   // segmentlängd
-        const double a  = seg.radius;   // trådradie
-        const double k  = freq_.k();      // funktion
+        const double L = seg.length;
+        const double a = seg.radius;
 
-        // Skydd mot nonsens
-        if (a <= 0.0 || dl <= 0.0) {
-            Z_[i][i] = Complex{0.0, 0.0};
+        if (L <= 0.0 || a <= 0.0) {
+            Z_[i][i] = {0.0, 0.0};
             continue;
         }
 
-        // --- MININEC självimpedans ---
-        const double realPart = std::log(dl / a);
-        const double imagPart = -k * dl / 2.0;
+        // MININEC self-term (segment-scaled)
+        double R = factor * L * (std::log(2.0 * L / a) - 1.0);
+        double X = factor * k * L * L * 0.5;
 
-        Z_[i][i] =
-            (dl / (4.0 * M_PI)) *
-            Complex(realPart, imagPart);
+        Z_[i][i] = { R, X };
     }
 }
+
+
 
 
 void ImpedanceMatrix::buildMutualImpedance()
@@ -94,11 +99,16 @@ void ImpedanceMatrix::buildMutualImpedance()
 
     bool useGroundPlane = true;   // motsvarar G = -1
 
-    Kernel kernel(geom_, freq_, useGroundPlane);
+    Kernel kernel(geom_, freq_);
 
-    for (int i = 0; i < N_; ++i)
-        for (int j = 0; j < N_; ++j)
+    for (int i = 0; i < N_; ++i) {
+        for (int j = 0; j < N_; ++j) {
+            if (i == j)
+                continue;
+
             Z_[i][j] = kernel.mutualImpedance(i, j);
+        }
+    }
 
     const double k = freq_.k();
     const double inv4pi = 1.0 / (4.0 * M_PI);
