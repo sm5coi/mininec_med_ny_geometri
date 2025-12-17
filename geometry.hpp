@@ -19,6 +19,8 @@ public:
 
     const std::vector<Segment>& segments() const { return segments_; }
 
+    std::size_t segmentCount() const;
+
 private:
     std::vector<Wire> wires_;
     std::vector<Segment> segments_;

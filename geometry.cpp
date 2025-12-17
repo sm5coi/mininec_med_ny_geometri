@@ -16,6 +16,11 @@ void Geometry::addWire(
     wires_.push_back(w);
 }
 
+std::size_t Geometry::segmentCount() const
+{
+    return segments_.size();
+}
+
 void Geometry::computeDirections()
 {
     for (auto& w : wires_) {

@@ -1,4 +1,4 @@
-#include "solveZmtx.hpp"
+﻿#include "solveZmtx.hpp"
 
 // Lös A x = b med Gauss-elimination (utan superavancerad pivotering)
 // A ändras in-place. Returnerar lösning i x.
@@ -7,6 +7,7 @@ std::vector<std::complex<double>> solveLinearSystem(
     const std::vector<std::complex<double>>& b)
 {
     using Complex = std::complex<double>;
+
     const std::size_t N = A.size();
     std::vector<Complex> x(b);
 

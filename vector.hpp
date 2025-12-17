@@ -58,16 +58,15 @@ struct Wire
     double segLen;   // S(I)
 };
 
-struct Segment
-{
-    Point center;        // mittpunkt
-    Vector3 direction;   // CA,CB,CG från wire
-    double length;       // segmentlängd
-    double radius;
-
-    int wire;            // wire-index (1-baserad)
-    int n1, n2;          // connection data (C%(J,1), C%(J,2))
+struct Segment {
+    Point center;
+    double length;
+    double radius;    // <-- behövs här
+    int wire;
+    int n1, n2;
+    Vector3 direction;
 };
+
 
 
 #endif // VECTOR_HPP
