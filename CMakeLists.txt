@@ -21,6 +21,8 @@ add_executable(mininec_med_ny_geometri
   vector.hpp
   ImpedanceMatrix.hpp
   ImpedanceMatrix.cpp
+  kernel.hpp
+  kernel.cpp
 
 
 

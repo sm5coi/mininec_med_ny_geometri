@@ -1,6 +1,7 @@
 ﻿#include "ImpedanceMatrix.hpp"
 #include "geometry.hpp"
 #include "frequency.hpp"
+#include "kernel.hpp"
 
 #include <cmath>
 #include <complex>
@@ -89,6 +90,16 @@ void ImpedanceMatrix::buildSelfImpedance()
 
 void ImpedanceMatrix::buildMutualImpedance()
 {
+    //Kernel kernel(geom_, freq_);
+
+    bool useGroundPlane = true;   // motsvarar G = -1
+
+    Kernel kernel(geom_, freq_, useGroundPlane);
+
+    for (int i = 0; i < N_; ++i)
+        for (int j = 0; j < N_; ++j)
+            Z_[i][j] = kernel.mutualImpedance(i, j);
+
     const double k = freq_.k();
     const double inv4pi = 1.0 / (4.0 * M_PI);
 
@@ -99,8 +110,8 @@ void ImpedanceMatrix::buildMutualImpedance()
         for (int j = 0; j < N; ++j) {
 
             if (i == j) {
-                Z_[i][j] = Complex(1e-3, 0.0); // placeholder
-                continue;
+                if (i == j) continue;
+                Z_[i][j] = kernel.mutualImpedance(i, j);
             }
 
             Vector3 rij = {
