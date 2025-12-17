@@ -1,120 +1,97 @@
 ﻿#include "geometry.hpp"
-#include <unordered_map>
-#include <algorithm>
-#include <iostream>
+
+
+void Geometry::addWire(
+    const Point& p1,
+    const Point& p2,
+    int segments,
+    double radius
+    )
+{
+    Wire w;
+    w.p1 = p1;
+    w.p2 = p2;
+    w.segments = segments;
+    w.radius = radius;
+    wires_.push_back(w);
+}
+
+void Geometry::computeDirections()
+{
+    for (auto& w : wires_) {
+        Vector3 d {
+            w.p2.x - w.p1.x,
+            w.p2.y - w.p1.y,
+            w.p2.z - w.p1.z
+        };
+
+        double L = std::sqrt(d.x*d.x + d.y*d.y + d.z*d.z);
+
+        w.dir = { d.x / L, d.y / L, d.z / L };
+        w.segLen = L / w.segments;
+    }
+}
 
 void Geometry::buildSegments()
 {
-    segments_.clear();
+    int wireIndex = 1;
 
-    // ===== Wire 1: vertikal =====
-    {
-        int wire = 1;
-        int N = 10;
-        double dz = 0.25 / N;
+    for (const auto& w : wires_) {
 
-        int prevNode = 1;
-        int nextNode = 2;
+        for (int i = 0; i < w.segments; ++i) {
 
-        for (int i = 0; i < N; ++i) {
-            double z = (i + 0.5) * dz;
+            double t = (i + 0.5) * w.segLen;
 
-            Segment s;
-            s.center = {0.0, 0.0, z};
-            s.length = dz;
-            s.wire   = wire;
-            s.n1     = prevNode;
-            s.n2     = nextNode;
-
-            segments_.push_back(s);
-
-            prevNode = nextNode;
-            ++nextNode;
-        }
-    }
-
-    // ===== Wire 2: horisontell =====
-    {
-        int wire = 2;
-        int N = 10;
-        double dx = 0.25 / N;
-
-        // 🔴 VIKTIGT: dela nod med sista segmentet i wire 1
-        int prevNode = segments_.back().n2;
-        int nextNode = prevNode + 1;
-
-        for (int i = 0; i < N; ++i) {
-            double x = (i + 0.5) * dx;
+            Point c {
+                w.p1.x + w.dir.x * t,
+                w.p1.y + w.dir.y * t,
+                w.p1.z + w.dir.z * t
+            };
 
             Segment s;
-            s.center = {x, 0.0, 0.25};
-            s.length = dx;
-            s.wire   = wire;
-            s.n1     = prevNode;
-            s.n2     = nextNode;
+            s.center = c;
+            s.direction = w.dir;
+            s.length = w.segLen;
+            s.radius = w.radius;
+            s.wire = wireIndex;
+
+            // connections fylls i senare
+            s.n1 = 0;
+            s.n2 = 0;
 
             segments_.push_back(s);
-
-            prevNode = nextNode;
-            ++nextNode;
         }
-    }
 
-    buildConnections();
+        wireIndex++;
+    }
 }
-
 
 void Geometry::buildConnections()
 {
-    const int N = segmentCount();
+    const double eps = 1e-9;
 
-    connections_.clear();
-    connections_.resize(N + 1);
+    for (size_t i = 0; i < segments_.size(); ++i) {
+        for (size_t j = 0; j < segments_.size(); ++j) {
+            if (i == j) continue;
 
-    // nod → segmentlista
-    std::unordered_map<int, std::vector<int>> nodeToSegments;
+            Vector3 d {
+                segments_[i].center.x - segments_[j].center.x,
+                segments_[i].center.y - segments_[j].center.y,
+                segments_[i].center.z - segments_[j].center.z
+            };
 
-    for (int s = 1; s <= N; ++s) {
-        const Segment& seg = segments_[s - 1];
-        nodeToSegments[seg.n1].push_back(s);
-        nodeToSegments[seg.n2].push_back(s);
-    }
+            double R = std::sqrt(d.x*d.x + d.y*d.y + d.z*d.z);
 
-    for (int s = 1; s <= N; ++s) {
-        const Segment& seg = segments_[s - 1];
-
-        for (int n : {seg.n1, seg.n2}) {
-            for (int other : nodeToSegments[n]) {
-                if (other != s)
-                    connections_[s].push_back(other);
+            if (R < eps) {
+                segments_[i].n1 = static_cast<int>(j) + 1;
             }
         }
-
-        std::sort(connections_[s].begin(), connections_[s].end());
-        connections_[s].erase(
-            std::unique(connections_[s].begin(), connections_[s].end()),
-            connections_[s].end()
-            );
     }
 }
 
-void Geometry::debugPrintConnections(std::ostream& os) const
+void Geometry::build()
 {
-    os << "\n=== Geometry connection list ===\n";
-    os << "Total segments: " << segmentCount() << "\n\n";
-
-    for (int s = 1; s <= segmentCount(); ++s) {
-        os << "Segment " << s << ": ";
-
-        if (connections_[s].empty()) {
-            os << "no connections";
-        } else {
-            os << "connected to ";
-            for (int c : connections_[s])
-                os << c << " ";
-        }
-        os << "\n";
-    }
-    os << "================================\n";
+    computeDirections();
+    buildSegments();
+    buildConnections();
 }
-
