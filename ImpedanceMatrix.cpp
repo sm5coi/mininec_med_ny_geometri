@@ -2,16 +2,20 @@
 #include "geometry.hpp"
 #include "frequency.hpp"
 
+#include <cmath>
+#include <complex>
+
 ImpedanceMatrix::ImpedanceMatrix(const Geometry& geom,
                                  const Frequency& freq)
     : geom_(geom),
     freq_(freq),
-    N_(geom.segmentCount())
+    N_(geom.segmentCount()),
+    Z_(N_, std::vector<Complex>(N_)),
+    RHS_(N_),
+    I_(N_)
 {
-    Z_.resize(N_, std::vector<Complex>(N_));
-    RHS_.resize(N_);
-    I_.resize(N_);
 }
+
 
 void ImpedanceMatrix::build()
 {
@@ -20,58 +24,142 @@ void ImpedanceMatrix::build()
 }
 
 
-void ImpedanceMatrix::buildRHS(int feedSegment,
-                               Complex voltage)
+// void ImpedanceMatrix::buildRHS(int feedIndex, Complex voltage)
+// {
+//     RHS_.assign(N_, Complex{0.0, 0.0});
+
+//     if (feedIndex < 0 || feedIndex >= N_)
+//         return;
+
+//     // MININEC: F2 = 1 / M
+//     double F2 = 1.0 / freq_.M();
+
+//     // Om ändsegment → F2 = 2 / M
+//     const auto& conn = geom_.connections(feedIndex);
+//     if (conn.size() == 1) {
+//         F2 = 2.0 / freq_.M();
+//     }
+
+//     // MININEC: CR =  F2 * imag(V)
+//     //          CI = -F2 * real(V)
+//     RHS_[feedIndex] =
+//         Complex{
+//             F2 * voltage.imag(),
+//             -F2 * voltage.real()
+//         };
+// }
+
+void ImpedanceMatrix::buildRHS(int feedSegment, Complex voltage)
 {
-    // 1) Nollställ RHS
-    for (int i = 0; i < N_; ++i) {
-        RHS_[i] = Complex{0.0, 0.0};
-    }
+    RHS_.assign(N_, Complex{0.0, 0.0});
 
-    // 2) Omvandla 1-baserat → 0-baserat index
-    int idx = feedSegment - 1;
+    if (feedSegment < 0 || feedSegment >= N_)
+        return;
 
-    if (idx < 0 || idx >= N_) {
-        throw std::out_of_range("feedSegment out of range");
-    }
-
-    // 3) Enkel excitation (Steg B.1)
-    // MININEC: CR(E) = F2 * M(J), CI(E) = -F2 * L(J)
-    // Här: voltage = Vreal + j*Vimag
-    RHS_[idx] = voltage;
+    RHS_[feedSegment] = voltage;
 }
+
+
 
 void ImpedanceMatrix::buildSelfImpedance()
 {
-    constexpr double eta0 = 376.730313668; // vågimpedans fri rymd
-
     for (int i = 0; i < N_; ++i) {
         const auto& seg = geom_.segments()[i];
 
-        double L = seg.length;   // segmentlängd
-        double a = seg.radius;   // trådradie
+        const double dl = seg.length;   // segmentlängd
+        const double a  = seg.radius;   // trådradie
+        const double k  = freq_.k();      // funktion
 
         // Skydd mot nonsens
-        if (a <= 0.0 || L <= 0.0) {
+        if (a <= 0.0 || dl <= 0.0) {
             Z_[i][i] = Complex{0.0, 0.0};
             continue;
         }
 
-        double Rself =
-            (eta0 / (2.0 * M_PI)) *
-            (std::log((2.0 * L) / a) - 1.0);
+        // --- MININEC självimpedans ---
+        const double realPart = std::log(dl / a);
+        const double imagPart = -k * dl / 2.0;
 
-        Z_[i][i] = Complex{Rself, 0.0};
+        Z_[i][i] =
+            (dl / (4.0 * M_PI)) *
+            Complex(realPart, imagPart);
     }
 }
 
+
 void ImpedanceMatrix::buildMutualImpedance()
 {
+    const double k = freq_.k();
+    const double inv4pi = 1.0 / (4.0 * M_PI);
 
+    const auto& segs = geom_.segments();
+    const int N = static_cast<int>(segs.size());
+
+    for (int i = 0; i < N; ++i) {
+        for (int j = 0; j < N; ++j) {
+
+            if (i == j) {
+                Z_[i][j] = Complex(1e-3, 0.0); // placeholder
+                continue;
+            }
+
+            Vector3 rij = {
+                segs[i].center.x - segs[j].center.x,
+                segs[i].center.y - segs[j].center.y,
+                segs[i].center.z - segs[j].center.z
+            };
+
+            const double R = length(rij);
+            if (R < 1e-9) {
+                Z_[i][j] = Complex(0, 0);
+                continue;
+            }
+
+            Complex green = inv4pi * std::exp(Complex(0, -k * R)) / R;
+
+            const auto& si = segs[i];
+            const auto& sj = segs[j];
+
+            const double cos_ij =
+                si.direction.x * sj.direction.x +
+                si.direction.y * sj.direction.y +
+                si.direction.z * sj.direction.z;
+
+            const double weight = cos_ij * si.length * sj.length;
+
+            Z_[i][j] = weight * green;
+        }
+    }
 }
+
 
 void ImpedanceMatrix::solve()
 {
-    // placeholder: ingen riktig lösning ännu
-    I_ = RHS_;
+    I_ = RHS_;               // lösningen hamnar här
+    auto A = Z_;             // kopia av Z
+
+    for (int k = 0; k < N_; ++k) {
+        Complex pivot = A[k][k];
+
+        if (std::abs(pivot) < 1e-12)
+            continue;
+
+        for (int j = k; j < N_; ++j)
+            A[k][j] /= pivot;
+        I_[k] /= pivot;
+
+        for (int i = k + 1; i < N_; ++i) {
+            Complex factor = A[i][k];
+            for (int j = k; j < N_; ++j)
+                A[i][j] -= factor * A[k][j];
+            I_[i] -= factor * I_[k];
+        }
+    }
+
+    for (int k = N_ - 1; k >= 0; --k) {
+        for (int i = 0; i < k; ++i) {
+            I_[i] -= A[i][k] * I_[k];
+        }
+    }
 }
+

@@ -14,9 +14,10 @@ int main()
     g.build();
 
     ImpedanceMatrix Z(g, freq);
-
     Z.build();
-    Z.buildRHS(11, {1.0, 0.0});
+
+    int feedIndex = g.segmentCount() / 2;
+    Z.buildRHS(feedIndex, {1.0, 0.0});
     Z.solve();
 
     const auto& I = Z.currents();

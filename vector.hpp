@@ -47,26 +47,4 @@ inline Vector3 operator*(double s, Vector3 v)
     return v * s;
 }
 
-struct Wire
-{
-    Point p1;        // X1,Y1,Z1
-    Point p2;        // X2,Y2,Z2
-    int segments;    // S1
-    double radius;   // A(I)
-
-    Vector3 dir;     // (CA,CB,CG)
-    double segLen;   // S(I)
-};
-
-struct Segment {
-    Point center;
-    double length;
-    double radius;    // <-- behövs här
-    int wire;
-    int n1, n2;
-    Vector3 direction;
-};
-
-
-
 #endif // VECTOR_HPP

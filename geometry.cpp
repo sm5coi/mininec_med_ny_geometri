@@ -100,3 +100,8 @@ void Geometry::build()
     buildSegments();
     buildConnections();
 }
+
+const std::vector<int>& Geometry::connections(int segmentIndex) const
+{
+    return connections_[segmentIndex];
+}
